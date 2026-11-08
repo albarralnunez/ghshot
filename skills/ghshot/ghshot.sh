@@ -23,6 +23,8 @@
 #                     (default: GHSHOT_REPO, else `gh repo view` in the cwd)
 #   --raw             print only the first raw URL (no markdown)
 #   --json            print {"url","markdown"} (machine-readable)
+#   --cdp URL         upload through a logged-in github.com tab of a remote Chromium over
+#                     CDP (e.g. a neko browser) instead of the bridge + extension
 #   --force, -f       skip the sensitive-filename / image-only / size guards
 #   --version, -V     print version and exit
 #   -h, --help        print this help and exit
@@ -35,13 +37,16 @@
 #   GHSHOT_BRIDGE_URL=url          bridge base URL (default http://127.0.0.1:PORT)
 #   GHSHOT_BRIDGE_PORT=41330       bridge port when GHSHOT_BRIDGE_URL is unset
 #   GHSHOT_BRIDGE_TOKEN=hex        auth token (default: ~/.config/ghshot/bridge-token)
+#   GHSHOT_CDP=url                 like --cdp (http(s)://host:port or ws(s)://…)
+#   GHSHOT_CDP_TOKEN=token         Bearer token for CDP-auth browsers (env only, never argv)
 #
 # The image is access-controlled to people who can see the repo. Even so, do not
 # upload secrets: the content guards refuse sensitive filenames / non-images;
 # --force bypasses them only when you are sure.
 set -euo pipefail
 
-VERSION="0.7.2"
+VERSION="0.8.0"
+script_dir="$(cd "$(dirname -- "$0")" && pwd)"
 MAX_BYTES_DEFAULT=26214400 # 25 MiB
 
 die() {
@@ -50,7 +55,7 @@ die() {
 }
 
 usage() {
-  sed -n '2,41p' "$0" | sed 's/^# \{0,1\}//; s/^#//'
+  sed -n '2,46p' "$0" | sed 's/^# \{0,1\}//; s/^#//'
 }
 
 # owner/name shape + character-class validation. Applied to BOTH --repo and the
@@ -105,6 +110,7 @@ mode="markdown" # markdown | raw | json
 target_kind=""  # pr | issue
 target_num=""
 repo_opt=""
+cdp_url="${GHSHOT_CDP:-}"
 pick=0
 force=0
 files=()
@@ -152,6 +158,12 @@ while [ $# -gt 0 ]; do
     --pick)
       pick=1
       shift
+      ;;
+    --cdp)
+      [ $# -ge 2 ] || die "--cdp needs a value (CDP endpoint URL)"
+      case "$2" in -*) die "--cdp needs a value (CDP endpoint URL), got: $2" ;; esac
+      cdp_url="$2"
+      shift 2
       ;;
     --force | -f)
       force=1
@@ -313,31 +325,12 @@ resolve_target() {
   fi
 }
 
-# Upload one image through the bridge -> extension -> your github.com session.
-attach_repo=""
-hdr_file=""
-upload_one() {
-  local path="$1" url base safebase mime rest host
-  [ -f "$path" ] || die "file not found: $path"
-  vet_file "$path"
-  [ -n "$bridge_token" ] || die "no bridge token found — set GHSHOT_BRIDGE_TOKEN or start the bridge to create ~/.config/ghshot/bridge-token (run: bridge/ghshot-bridge --print-token)"
-  bridge_healthy || die "ghshot bridge not reachable at $bridge_url — start it (run: bridge/ghshot-bridge) and keep Chrome open with the ghshot extension installed and signed in to github.com"
-  # Send the bytes over stdin (@-) so the file path never reaches curl's -F
-  # @-parser (which would reinterpret ';type='/';headers=' in a crafted path and
-  # could read a different file than the one vetted). Set a clean filename/type
-  # explicitly. The token goes via a 0600 header file, never argv (/proc/<pid>).
-  base="$(basename -- "$path")"
-  safebase="${base//;/_}"
-  safebase="${safebase//\"/_}"
-  safebase="${safebase//$'\r'/_}"
-  safebase="${safebase//$'\n'/_}"
-  mime="$(mime_for "$base")"
-  url="$(curl -fsS -H @"$hdr_file" \
-    -F "repo=$attach_repo" \
-    -F "file=@-;filename=$safebase;type=$mime" \
-    "$bridge_url/v1/upload?format=text" <"$path")" ||
-    die "upload failed via $bridge_url — is Chrome open and signed in to github.com, with the ghshot extension installed and configured with this bridge URL/token?"
-  url="$(printf '%s' "$url" | tr -d '[:space:]')"
+# Validate an upload result and print it: reject control chars (terminal/log-escape) and
+# Markdown-breaking metacharacters, then require a GitHub attachment URL (the value is
+# interpolated into a comment posted under your identity and printed to a TTY).
+check_url() {
+  local url rest host
+  url="$(printf '%s' "$1" | tr -d '[:space:]')"
   # Reject control chars (terminal/log-escape) and Markdown-breaking
   # metacharacters, then require a GitHub attachment URL (the value is
   # interpolated into a comment posted under your identity and printed to a TTY).
@@ -357,6 +350,42 @@ upload_one() {
       ;;
   esac
   printf '%s' "$url"
+}
+
+# Upload one image through the bridge -> extension -> your github.com session.
+attach_repo=""
+hdr_file=""
+upload_one() {
+  local path="$1" url base safebase mime rest host
+  [ -f "$path" ] || die "file not found: $path"
+  vet_file "$path"
+  base="$(basename -- "$path")"
+  if [ -n "$cdp_url" ]; then
+    # the --cdp backend: the extension's page code, run in a github.com tab over CDP
+    command -v node >/dev/null 2>&1 || die "node not found — required by --cdp"
+    url="$(node "$script_dir/cdp-upload.mjs" "$cdp_url" "${attach_repo%%/*}" "${attach_repo#*/}" \
+      "$path" "$(mime_for "$base")")" || die "upload failed via CDP at $cdp_url (is the browser's github.com session logged in?)"
+    check_url "$url"
+    return 0
+  fi
+  [ -n "$bridge_token" ] || die "no bridge token found — set GHSHOT_BRIDGE_TOKEN or start the bridge to create ~/.config/ghshot/bridge-token (run: bridge/ghshot-bridge --print-token)"
+  bridge_healthy || die "ghshot bridge not reachable at $bridge_url — start it (run: bridge/ghshot-bridge) and keep Chrome open with the ghshot extension installed and signed in to github.com"
+  # Send the bytes over stdin (@-) so the file path never reaches curl's -F
+  # @-parser (which would reinterpret ';type='/';headers=' in a crafted path and
+  # could read a different file than the one vetted). Set a clean filename/type
+  # explicitly. The token goes via a 0600 header file, never argv (/proc/<pid>).
+  base="$(basename -- "$path")"
+  safebase="${base//;/_}"
+  safebase="${safebase//\"/_}"
+  safebase="${safebase//$'\r'/_}"
+  safebase="${safebase//$'\n'/_}"
+  mime="$(mime_for "$base")"
+  url="$(curl -fsS -H @"$hdr_file" \
+    -F "repo=$attach_repo" \
+    -F "file=@-;filename=$safebase;type=$mime" \
+    "$bridge_url/v1/upload?format=text" <"$path")" ||
+    die "upload failed via $bridge_url — is Chrome open and signed in to github.com, with the ghshot extension installed and configured with this bridge URL/token?"
+  check_url "$url"
 }
 
 # Resolve the target repo once in the parent shell — upload_one runs inside a

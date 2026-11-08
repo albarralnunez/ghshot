@@ -28,10 +28,12 @@ lint:
 	node --check extension/options.js
 	node --check extension/scrape.js
 	node --check extension/bridges.js
+	node --check extension/upload.js
+	node --check skills/ghshot/cdp-upload.mjs
 
 test:
 	bats tests/
-	node --test tests/scrape.test.js tests/bridges.test.js tests/options.test.js
+	node --test tests/scrape.test.js tests/bridges.test.js tests/options.test.js tests/cdp.test.js
 
 clean:
 	rm -rf "$(DIST)"

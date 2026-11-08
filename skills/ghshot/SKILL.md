@@ -88,3 +88,11 @@ comments. The upload itself needs only `curl` + the bridge + the extension.
   non-images; `--force` / `GHSHOT_FORCE=1` bypasses them — only when you are sure.
 - No github.com cookie is extracted and no GitHub credential is stored: the only local secret is
   the loopback bridge token at `~/.config/ghshot/bridge-token`.
+
+## Remote browser (`--cdp`)
+
+If the github.com session is in a remote Chromium (for example the platform's neko browser),
+pass its CDP endpoint instead of using the bridge: `ghshot.sh --cdp <endpoint> --pr N shot.png`
+(or `GHSHOT_CDP`). A CDP token goes only in `GHSHOT_CDP_TOKEN`. The same image-only and
+sensitive-filename guards apply.
+

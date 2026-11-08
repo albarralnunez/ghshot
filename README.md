@@ -144,6 +144,24 @@ Unsaved edits on the page are discarded. A file with any invalid entry (not
 saved bridges that have a token in the same format. Both files carry tokens in plain text — keep them out of
 repos and delete them after the import.
 
+## Remote browsers over CDP (`--cdp`)
+
+When the logged-in github.com session lives in a remote Chromium (a cluster browser such as
+neko, a headless test browser), skip the bridge and the extension:
+
+```bash
+ghshot.sh --cdp https://pw-abc123.neko.example --pr 42 shot.png
+# or: GHSHOT_CDP=http://127.0.0.1:9222 ghshot.sh --raw shot.png
+```
+
+`--cdp` takes the browser's CDP endpoint (`http(s)://host:port`, resolved through
+`/json/version`, or a `ws(s)://` URL). ghshot attaches to a github.com tab (opening one if
+needed) and runs the extension's own page code there (`extension/scrape.js` and
+`extension/upload.js`) with `Runtime.evaluate`, so the upload is first-party exactly as with the
+extension. For browsers that require a CDP token, set `GHSHOT_CDP_TOKEN` in the environment
+(never on the command line); it is sent as `Authorization: Bearer`. Needs node 22 or newer. The
+content guards (images only, no sensitive filenames, size limit) apply unchanged.
+
 ## Quickstart
 
 ```bash

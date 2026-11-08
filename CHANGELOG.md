@@ -5,6 +5,19 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+
+## 0.8.0
+
+- `--cdp <url>` / `GHSHOT_CDP`: upload through a logged-in github.com tab of a remote Chromium
+  over the Chrome DevTools Protocol (for example a neko browser in a cluster), instead of the
+  local bridge + extension. It runs the extension's own page code (`scrape.js`, `upload.js`) in
+  the tab, so the upload is first-party exactly as with the extension. `GHSHOT_CDP_TOKEN`
+  (environment only) is sent as `Authorization: Bearer` for CDP-auth browsers.
+- The page upload moved from `background.js` to `extension/upload.js` (loaded with
+  `importScripts`), shared by both backends. The image-only and sensitive-filename guards apply
+  to `--cdp` unchanged.
+- Test: `tests/cdp.test.js` drives a real local Chromium against a stub GitHub
+  (`GHSHOT_TEST_CHROME=/path/to/chrome`; skipped without it).
 ## [Unreleased]
 
 ## [0.7.2] - 2026-10-20
