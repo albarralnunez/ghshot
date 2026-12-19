@@ -11,6 +11,11 @@
 # Dependencies: curl + coreutils; gh only to resolve the current repo and to
 # post --pr/--issue comments.
 #
+# With --pr/--issue and a gh that has `--attach` (gh >= 2.99), ghshot posts the
+# comment with `gh <pr|issue> comment --attach` instead: gh uploads the images
+# itself, so the bridge and the extension are not needed. Bare URL output
+# (no --pr/--issue) still goes through the bridge (or --cdp).
+#
 # Usage:
 #   ghshot.sh [options] <image>...
 #
@@ -39,13 +44,15 @@
 #   GHSHOT_BRIDGE_TOKEN=hex        auth token (default: ~/.config/ghshot/bridge-token)
 #   GHSHOT_CDP=url                 like --cdp (http(s)://host:port or ws(s)://…)
 #   GHSHOT_CDP_TOKEN=token         Bearer token for CDP-auth browsers (env only, never argv)
+#   GHSHOT_BACKEND=auto|gh|bridge  how --pr/--issue upload: auto (default) uses gh --attach when
+#                                  gh supports it, else the bridge; gh/bridge force one
 #
 # The image is access-controlled to people who can see the repo. Even so, do not
 # upload secrets: the content guards refuse sensitive filenames / non-images;
 # --force bypasses them only when you are sure.
 set -euo pipefail
 
-VERSION="0.8.0"
+VERSION="0.9.0"
 script_dir="$(cd "$(dirname -- "$0")" && pwd)"
 MAX_BYTES_DEFAULT=26214400 # 25 MiB
 
@@ -55,7 +62,7 @@ die() {
 }
 
 usage() {
-  sed -n '2,46p' "$0" | sed 's/^# \{0,1\}//; s/^#//'
+  sed -n '2,52p' "$0" | sed 's/^# \{0,1\}//; s/^#//'
 }
 
 # owner/name shape + character-class validation. Applied to BOTH --repo and the
@@ -115,6 +122,7 @@ pick=0
 force=0
 files=()
 [ "${GHSHOT_FORCE:-}" = 1 ] && force=1
+backend="${GHSHOT_BACKEND:-auto}"
 max_bytes="${GHSHOT_MAX_BYTES:-$MAX_BYTES_DEFAULT}"
 
 # ---- parse args ----
@@ -203,6 +211,7 @@ case "$max_bytes" in '' | *[!0-9]*) die "GHSHOT_MAX_BYTES must be an integer, go
 if [ -n "$repo_opt" ]; then
   validate_repo "$repo_opt" "--repo"
 fi
+case "$backend" in auto | gh | bridge) ;; *) die "GHSHOT_BACKEND must be auto, gh or bridge, got: $backend" ;; esac
 
 # ---- bridge config (local bridge + browser extension) ----
 bridge_port="${GHSHOT_BRIDGE_PORT:-41330}"
@@ -397,6 +406,49 @@ resolve_target
 # A target number resolved indirectly (e.g. via --pick) must still be numeric.
 if [ -n "$target_num" ]; then
   case "$target_num" in *[!0-9]*) die "resolved target number is not numeric: $target_num" ;; esac
+fi
+
+# ---- gh --attach backend (--pr/--issue only) ----
+# gh >= 2.99 uploads images itself with `<pr|issue> comment --attach file#alt`
+# (same private user-attachments storage as the browser), so the bridge and the
+# extension are not needed to post a comment.
+gh_can_attach() {
+  # Read the whole help first: `gh ... | grep -q` would let grep exit early, gh
+  # die of SIGPIPE, and pipefail turn a match into a failure.
+  local help
+  help="$(gh pr comment --help 2>/dev/null)" || return 1
+  case "$help" in *--attach*) return 0 ;; esac
+  return 1
+}
+use_gh=0
+if [ -n "$target_kind" ] && [ -z "$cdp_url" ]; then
+  case "$backend" in
+    gh)
+      gh_can_attach || die "GHSHOT_BACKEND=gh but this gh has no --attach (needs gh >= 2.99)"
+      use_gh=1
+      ;;
+    auto) gh_can_attach && use_gh=1 ;;
+  esac
+elif [ "$backend" = gh ]; then
+  die "GHSHOT_BACKEND=gh only works with --pr/--issue (and without --cdp)"
+fi
+if [ "$use_gh" = 1 ]; then
+  attach_args=()
+  for f in "${files[@]}"; do
+    [ -f "$f" ] || die "file not found: $f"
+    vet_file "$f"
+    # gh splits '<file>#<alt>' at '#', so a path containing '#' can't be passed.
+    case "$f" in *'#'*) die "path contains '#', which gh --attach can't take: $f (use GHSHOT_BACKEND=bridge)" ;; esac
+    alt="$(basename -- "$f")"
+    alt="${alt%.*}"
+    [ -n "$alt" ] || alt="image"
+    alt="${alt//#/ }"
+    attach_args+=(--attach "$f#$alt")
+  done
+  gh "$target_kind" comment "$target_num" --repo "$attach_repo" "${attach_args[@]}" >&2 ||
+    die "failed to comment on $target_kind #$target_num (repo $attach_repo) with gh --attach"
+  printf 'ghshot: commented on %s #%s (%s) via gh --attach\n' "$target_kind" "$target_num" "$attach_repo" >&2
+  exit 0
 fi
 
 # Pass the bridge token to curl via a 0600 temp file referenced with `-H @file`,

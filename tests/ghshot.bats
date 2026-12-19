@@ -16,7 +16,8 @@ setup() {
 
   # Clean ambient config; provide a bridge token so uploads proceed.
   unset GHSHOT_FORCE GHSHOT_MAX_BYTES GHSHOT_REPO CURL_STUB_UNHEALTHY \
-    CURL_STUB_UPLOAD_FAIL CURL_STUB_BADRESP CURL_STUB_URL GH_STUB_AUTH_FAIL
+    CURL_STUB_UPLOAD_FAIL CURL_STUB_BADRESP CURL_STUB_URL GH_STUB_AUTH_FAIL \
+    GH_STUB_ATTACH GHSHOT_BACKEND
   export GHSHOT_BRIDGE_TOKEN=testtoken
   export GHSHOT_BRIDGE_URL=http://127.0.0.1:41330
 
@@ -259,4 +260,75 @@ teardown() { rm -rf "$TMP"; }
   run bash "$SCRIPT" "$TMP/pic.png"
   [ "$status" -ne 0 ]
   [[ "$output" == *"sensitive"* ]]
+}
+
+# ---- gh --attach backend -----------------------------------------------------
+
+@test "--pr uses gh --attach when gh supports it; no bridge needed" {
+  GH_LOG="$TMP/gh.log"
+  run env GH_STUB_ATTACH=1 GH_STUB_LOG="$GH_LOG" CURL_STUB_UNHEALTHY=1 GHSHOT_BRIDGE_TOKEN= \
+    bash "$SCRIPT" --pr 42 "$IMG" "$IMG2"
+  [ "$status" -eq 0 ]
+  grep -q "pr comment 42 --repo octocat/demo --attach $IMG#shot --attach $IMG2#two" "$GH_LOG"
+  [[ "$output" == *"via gh --attach"* ]]
+}
+
+@test "--issue uses gh --attach too" {
+  GH_LOG="$TMP/gh.log"
+  run env GH_STUB_ATTACH=1 GH_STUB_LOG="$GH_LOG" bash "$SCRIPT" --issue 7 "$IMG"
+  [ "$status" -eq 0 ]
+  grep -q "issue comment 7 --repo octocat/demo --attach $IMG#shot" "$GH_LOG"
+}
+
+@test "GHSHOT_BACKEND=bridge keeps the bridge even when gh can attach" {
+  GH_LOG="$TMP/gh.log"
+  run env GH_STUB_ATTACH=1 GHSHOT_BACKEND=bridge GH_STUB_LOG="$GH_LOG" bash "$SCRIPT" --pr 42 "$IMG"
+  [ "$status" -eq 0 ]
+  grep -q 'pr comment 42 --repo octocat/demo --body-file -' "$GH_LOG"
+  ! grep -q -- '--attach' "$GH_LOG"
+}
+
+@test "an old gh without --attach falls back to the bridge" {
+  GH_LOG="$TMP/gh.log"
+  run env GH_STUB_LOG="$GH_LOG" bash "$SCRIPT" --pr 42 "$IMG"
+  [ "$status" -eq 0 ]
+  grep -q -- '--body-file -' "$GH_LOG"
+}
+
+@test "GHSHOT_BACKEND=gh with an old gh is an error" {
+  run env GHSHOT_BACKEND=gh bash "$SCRIPT" --pr 42 "$IMG"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"needs gh >= 2.99"* ]]
+}
+
+@test "GHSHOT_BACKEND=gh without --pr/--issue is an error" {
+  run env GH_STUB_ATTACH=1 GHSHOT_BACKEND=gh bash "$SCRIPT" "$IMG"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"only works with --pr/--issue"* ]]
+}
+
+@test "an unknown GHSHOT_BACKEND is rejected" {
+  run env GHSHOT_BACKEND=s3 bash "$SCRIPT" --pr 42 "$IMG"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"GHSHOT_BACKEND must be"* ]]
+}
+
+@test "the gh backend keeps the sensitive-filename guard" {
+  printf 'x' >"$TMP/id_rsa.png"
+  run env GH_STUB_ATTACH=1 bash "$SCRIPT" --pr 42 "$TMP/id_rsa.png"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"sensitive-looking"* ]]
+}
+
+@test "the gh backend refuses a path containing '#'" {
+  cp "$IMG" "$TMP/a#b.png"
+  run env GH_STUB_ATTACH=1 bash "$SCRIPT" --pr 42 "$TMP/a#b.png"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"GHSHOT_BACKEND=bridge"* ]]
+}
+
+@test "--cdp keeps its own backend even when gh can attach" {
+  GH_LOG="$TMP/gh.log"
+  run env GH_STUB_ATTACH=1 GH_STUB_LOG="$GH_LOG" bash "$SCRIPT" --cdp http://127.0.0.1:1 --pr 42 "$IMG"
+  ! grep -q -- '--attach' "$GH_LOG" 2>/dev/null
 }
