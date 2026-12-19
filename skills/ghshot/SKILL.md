@@ -1,6 +1,6 @@
 ---
 name: ghshot
-description: Upload an image (screenshot, diagram) to a GitHub PR, issue, or comment and get a markdown-ready URL. GitHub has no API for image upload and `gh` can't do it. ghshot uploads through your OWN logged-in github.com browser session via a tiny local bridge + a Chrome extension (no cookie extraction, no stored secret), producing a github.com/user-attachments URL that renders inline and is access-controlled to people who can see the repo — works on PRIVATE repos. Use when asked to attach/embed a screenshot, post a before/after image, or add a picture to a PR/issue/comment.
+description: Upload an image (screenshot, diagram) to a GitHub PR, issue, or comment and get a markdown-ready URL. To post images in a PR/issue comment it uses `gh <pr|issue> comment --attach` when gh >= 2.99 supports it (no browser needed). For a bare URL (to embed in your own text) it uploads through your OWN logged-in github.com browser session via a tiny local bridge + a Chrome extension (no cookie extraction, no stored secret), producing a github.com/user-attachments URL that renders inline and is access-controlled to people who can see the repo — works on PRIVATE repos. Use when asked to attach/embed a screenshot, post a before/after image, or add a picture to a PR/issue/comment.
 license: MIT
 argument-hint: "<image-path> [--pr [N] | --issue N | --pick] [--repo owner/name]"
 allowed-tools:
@@ -8,12 +8,25 @@ allowed-tools:
   - Bash(bash:*)
 metadata:
   author: albarralnunez
-  version: 0.7.2
+  version: 0.9.0
 ---
 
 # ghshot — upload images to GitHub
 
-GitHub has no API to attach images to PRs/issues/comments ([cli#4745](https://github.com/cli/cli/discussions/4745)). `ghshot.sh` (shipped next to this file) uploads through your **existing** logged-in github.com browser session and prints markdown-ready URLs that render **inline** and are **access-controlled to the repo** (works on private repos). No cookie is extracted and no secret is stored on disk.
+**Posting images in a comment (`--pr`/`--issue`)**: gh 2.99+ uploads images itself with
+`--attach` (same private `user-attachments` storage), and ghshot uses it automatically, so the
+bridge and extension below are not needed for that. You can also call gh directly:
+
+```bash
+gh pr comment 42 --attach './shot.png#What the screenshot shows'
+gh pr edit 42 --body-file body.md --attach ./shot.png   # ![alt](./shot.png) in body.md is rewritten to the uploaded URL
+```
+
+`GHSHOT_BACKEND=bridge` forces the browser path; `GHSHOT_BACKEND=gh` requires gh. Check `gh --version`
+(a repo's mise/devenv can pin an older gh than your global one).
+
+**Bare URLs (no `--pr`/`--issue`, `--raw`, `--json`)**: gh only uploads as part of a post, so for a
+URL alone `ghshot.sh` (shipped next to this file) uploads through your **existing** logged-in github.com browser session and prints markdown-ready URLs that render **inline** and are **access-controlled to the repo** (works on private repos). No cookie is extracted and no secret is stored on disk.
 
 ```
 ghshot.sh --HTTP--> local bridge (127.0.0.1) <--long-poll-- Chrome extension --fetch(your session)--> github.com

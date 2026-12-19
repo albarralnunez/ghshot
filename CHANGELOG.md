@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## 0.9.0
+
+- `--pr`/`--issue` post with `gh <pr|issue> comment --attach` when the installed gh supports it
+  (gh >= 2.99): gh uploads the images itself, so no bridge or extension is needed to comment.
+  The image-only, size and sensitive-filename guards still run first. Bare URL output (`--raw`,
+  `--json`, plain) still uses the bridge or `--cdp`, since gh only uploads as part of a post.
+- `GHSHOT_BACKEND=auto|gh|bridge` (default `auto`): force the browser path, or require gh.
+  `--cdp` keeps its own backend.
+- Tests: the gh stub can advertise `--attach` (`GH_STUB_ATTACH=1`); new bats cases cover both
+  backends, the fallback for an older gh, and the guards.
+
 ## 0.8.0
 
 - `--cdp <url>` / `GHSHOT_CDP`: upload through a logged-in github.com tab of a remote Chromium

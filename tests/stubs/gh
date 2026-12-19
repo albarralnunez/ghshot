@@ -9,6 +9,7 @@
 #   GH_STUB_AUTH_FAIL=1   make `gh auth status` exit non-zero
 #   GH_STUB_REPO_MISSING=1    make `gh repo view <repo>` exit non-zero (repo absent)
 #   GH_STUB_RELEASE_MISSING=1 make `gh release view` exit non-zero (release absent)
+#   GH_STUB_ATTACH=1      `gh <pr|issue> comment --help` lists --attach (gh >= 2.99)
 #   GH_STUB_LOG=path      append each invocation's args to this file
 set -u
 
@@ -87,6 +88,15 @@ case "$cmd" in
         exit 0
         ;;
       comment | *)
+        case "$all" in
+          *--help*)
+            printf 'Add a comment to a GitHub pull request.\n'
+            [ "${GH_STUB_ATTACH:-0}" = 1 ] &&
+              printf '      --attach file   Attach an image or video file\n'
+            exit 0
+            ;;
+          *--attach*) exit 0 ;;
+        esac
         # gh <pr|issue> comment <N> ... --body-file -  → consume stdin, succeed
         cat >/dev/null 2>&1 || true
         exit 0

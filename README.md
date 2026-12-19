@@ -4,9 +4,14 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 
 Upload images (screenshots, diagrams) to GitHub PRs, issues, and comments from the
-terminal — and get markdown-ready URLs back. GitHub has **no API** for attaching images
-and `gh` can't do it ([cli/cli#4745](https://github.com/cli/cli/discussions/4745)).
-`ghshot` fills the gap.
+terminal — and get markdown-ready URLs back. GitHub has **no public API** for uploading
+images on their own ([cli/cli#4745](https://github.com/cli/cli/discussions/4745)); `ghshot`
+fills the gap.
+
+> **gh 2.99+ can post images itself:** `gh pr|issue create|edit|comment --attach ./shot.png`.
+> With `--pr`/`--issue`, `ghshot` now uses that automatically (no bridge or extension needed).
+> The bridge + extension are still how you get a bare URL to embed in your own text
+> (`--raw`, `--json`, plain output). `GHSHOT_BACKEND=auto|gh|bridge` picks the path.
 
 It ships as an agent **skill** (a small bash script) plus a tiny local **bridge** and a
 **Chrome extension**. Together they upload through your *existing* github.com browser
